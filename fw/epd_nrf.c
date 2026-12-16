@@ -34,7 +34,7 @@ static void save_prev_bw_win(void) {
     for (int ny = 0; ny < PARTIAL_NY_N; ny++) {
         int pos = (PARTIAL_NY0 + ny) * 16 + PARTIAL_XB0;
         for (int xb = 0; xb < PARTIAL_XB_N; xb++) {
-            prev_bw_win[ny * PARTIAL_XB_N + xb] = fb_bw[pos + xb];
+            prev_bw_win[ny * PARTIAL_XB_N + xb] = fb_bw[pos + xb] & (uint8_t)~fb_rr[pos + xb];
         }
     }
     prev_bw_valid = 1;
@@ -233,15 +233,8 @@ void epd_refresh_fast(void) {
     for (int ny = 0; ny < SCR_H; ny++) {
         for (int xb = 0; xb < 16; xb++) {
             int pos = ny * 16 + xb;
-            if (ny >= PARTIAL_NY0 && ny < PARTIAL_NY0 + PARTIAL_NY_N &&
-                xb >= PARTIAL_XB0 && xb < PARTIAL_XB0 + PARTIAL_XB_N) {
-                uint8_t red_m = fb_rr[pos];
-                uint8_t old_b = prev_bw_win[(ny - PARTIAL_NY0) * PARTIAL_XB_N + (xb - PARTIAL_XB0)];
-                /* Map red pixels to (0,0) = LUT0 (+VSH 1f) instead of LUT3 (-VSL) */
-                epd_data((fb_bw[pos] & (uint8_t)~red_m) | (old_b & red_m));
-            } else {
-                epd_data(fb_bw[pos] & (uint8_t)~fb_rr[pos]);
-            }
+            /* Always force red pixels to 0 so (0x26,0x24)=(0,0) -> LUT0 (+VSH 1f) */
+            epd_data(fb_bw[pos] & (uint8_t)~fb_rr[pos]);
         }
     }
 
@@ -253,9 +246,8 @@ void epd_refresh_fast(void) {
             int pos = ny * 16 + xb;
             if (ny >= PARTIAL_NY0 && ny < PARTIAL_NY0 + PARTIAL_NY_N &&
                 xb >= PARTIAL_XB0 && xb < PARTIAL_XB0 + PARTIAL_XB_N) {
-                uint8_t red_m = fb_rr[pos];
                 uint8_t old_b = prev_bw_win[(ny - PARTIAL_NY0) * PARTIAL_XB_N + (xb - PARTIAL_XB0)];
-                epd_data(old_b & (uint8_t)~red_m);
+                epd_data(old_b & (uint8_t)~fb_rr[pos]);
             } else {
                 epd_data(fb_bw[pos] & (uint8_t)~fb_rr[pos]);
             }
@@ -266,14 +258,7 @@ void epd_refresh_fast(void) {
     epd_cmd(0x20);
     epd_wait();
 
-    for (int ny = 0; ny < PARTIAL_NY_N; ny++) {
-        int pos = (PARTIAL_NY0 + ny) * 16 + PARTIAL_XB0;
-        for (int xb = 0; xb < PARTIAL_XB_N; xb++) {
-            uint8_t red_m = fb_rr[pos + xb];
-            uint8_t old_b = prev_bw_win[ny * PARTIAL_XB_N + xb];
-            prev_bw_win[ny * PARTIAL_XB_N + xb] = (fb_bw[pos + xb] & (uint8_t)~red_m) | (old_b & red_m);
-        }
-    }
+    save_prev_bw_win();
 
     epd_cmd(0x10); epd_data(0x01);
     delay_ms(5);

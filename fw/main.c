@@ -294,7 +294,9 @@ static void handle_ble_cmd(const uint8_t *v, uint16_t len) {
         break;
     case 0x91:
         if (len >= 12) {
+            app_timer_stop(m_sec_timer);
             clock_set_from_pkt(v);
+            app_timer_start(m_sec_timer, APP_TIMER_TICKS(1000), NULL);
             g_refresh_fast = 0;
             g_need_refresh = 1;
             g_need_push = 1;
