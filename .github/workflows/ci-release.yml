@@ -35,12 +35,11 @@ jobs:
         if: steps.cache-sdk.outputs.cache-hit != 'true'
         run: |
           curl -fL --retry 3 -o sdk.zip \
-            "https://nsscprodmedia.blob.core.windows.net/prod/software-and-other-downloads/sdks/nrf5/binaries/nRF5_SDK_17.1.1_8173c8a.zip" \
-            || curl -fL --retry 3 -o sdk.zip \
-            "https://nordicsemi.jfrog.io/artifactory/nRF5-SDK/external/nRF5_SDK_v17.xx/nRF5_SDK_17.1.1_8173c8a.zip"
-          unzip -q sdk.zip -d "${{ github.workspace }}"
-          mv "${{ github.workspace }}/nRF5_SDK_17.1.1_8173c8a" "${{ env.NRF5_SDK }}" || true
-          rm -f sdk.zip
+            "https://nsscprodmedia.blob.core.windows.net/prod/software-and-other-downloads/sdks/nrf5/binaries/nrf5_sdk_17.1.1_8173c8a.zip"
+          unzip -q sdk.zip -d "${{ github.workspace }}/sdk_tmp"
+          SDK_DIR=$(find "${{ github.workspace }}/sdk_tmp" -maxdepth 2 -type d -name "components" -printf "%h\n" | head -n 1)
+          mv "$SDK_DIR" "${{ env.NRF5_SDK }}"
+          rm -rf "${{ github.workspace }}/sdk_tmp" sdk.zip
 
       - name: Build & Package Firmware
         run: python3 scripts/package_release.py "${GITHUB_REF_NAME:-ci}"
