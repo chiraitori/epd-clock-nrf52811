@@ -1,0 +1,63 @@
+name: Firmware CI & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-firmware:
+    runs-on: ubuntu-latest
+    env:
+      NRF5_SDK: ${{ github.workspace }}/nRF5_SDK_17.1.1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ARM GCC toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi unzip curl
+
+      - name: Cache nRF5 SDK 17.1.1
+        id: cache-sdk
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.NRF5_SDK }}
+          key: nrf5-sdk-17.1.1-8173c8a
+
+      - name: Download nRF5 SDK 17.1.1
+        if: steps.cache-sdk.outputs.cache-hit != 'true'
+        run: |
+          curl -fL --retry 3 -o sdk.zip \
+            "https://nsscprodmedia.blob.core.windows.net/prod/software-and-other-downloads/sdks/nrf5/binaries/nRF5_SDK_17.1.1_8173c8a.zip" \
+            || curl -fL --retry 3 -o sdk.zip \
+            "https://nordicsemi.jfrog.io/artifactory/nRF5-SDK/external/nRF5_SDK_v17.xx/nRF5_SDK_17.1.1_8173c8a.zip"
+          unzip -q sdk.zip -d "${{ github.workspace }}"
+          mv "${{ github.workspace }}/nRF5_SDK_17.1.1_8173c8a" "${{ env.NRF5_SDK }}" || true
+          rm -f sdk.zip
+
+      - name: Build & Package Firmware
+        run: python3 scripts/package_release.py "${GITHUB_REF_NAME:-ci}"
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: epd-clock-nrf52811-dist
+          path: dist/
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/hmclock.img
+            dist/hmclock.bin
+            dist/firmware-manifest.json
+            dist/SHA256SUMS.txt

@@ -1,7 +1,7 @@
 import os, subprocess, concurrent.futures
 
-SDK = r"d:\trigger\nRF5_SDK_17.1.1"
-FW  = r"d:\trigger\epd-clock-nrf52811\fw"
+SDK = os.environ.get("NRF5_SDK", r"d:\trigger\nRF5_SDK_17.1.1")
+FW  = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(FW, "build")
 os.makedirs(OUT, exist_ok=True)
 
