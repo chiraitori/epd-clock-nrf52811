@@ -1,0 +1,6 @@
+fw/build/
+dist/
+*.elf
+*.bin
+*.hex
+__pycache__/
