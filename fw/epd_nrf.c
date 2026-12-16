@@ -172,7 +172,7 @@ static const uint8_t wf_partial_159[159] = {
     0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* LUT3: W->W (-VSL 2f) */
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* LUT4: VCOM DC */
     0x0E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02,                               /* Group0: 28 frames */
-    0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               /* Group1: 2 frames */
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               /* Group1: 1 frame touch-up */
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               /* Group2 */
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               /* Group3 */
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               /* Group4 */
@@ -237,9 +237,10 @@ void epd_refresh_fast(void) {
                 xb >= PARTIAL_XB0 && xb < PARTIAL_XB0 + PARTIAL_XB_N) {
                 uint8_t red_m = fb_rr[pos];
                 uint8_t old_b = prev_bw_win[(ny - PARTIAL_NY0) * PARTIAL_XB_N + (xb - PARTIAL_XB0)];
+                /* Map red pixels to (0,0) = LUT0 (+VSH 1f) instead of LUT3 (-VSL) */
                 epd_data((fb_bw[pos] & (uint8_t)~red_m) | (old_b & red_m));
             } else {
-                epd_data(fb_bw[pos]);
+                epd_data(fb_bw[pos] & (uint8_t)~fb_rr[pos]);
             }
         }
     }
@@ -252,9 +253,11 @@ void epd_refresh_fast(void) {
             int pos = ny * 16 + xb;
             if (ny >= PARTIAL_NY0 && ny < PARTIAL_NY0 + PARTIAL_NY_N &&
                 xb >= PARTIAL_XB0 && xb < PARTIAL_XB0 + PARTIAL_XB_N) {
-                epd_data(prev_bw_win[(ny - PARTIAL_NY0) * PARTIAL_XB_N + (xb - PARTIAL_XB0)]);
+                uint8_t red_m = fb_rr[pos];
+                uint8_t old_b = prev_bw_win[(ny - PARTIAL_NY0) * PARTIAL_XB_N + (xb - PARTIAL_XB0)];
+                epd_data(old_b & (uint8_t)~red_m);
             } else {
-                epd_data(fb_bw[pos]);
+                epd_data(fb_bw[pos] & (uint8_t)~fb_rr[pos]);
             }
         }
     }

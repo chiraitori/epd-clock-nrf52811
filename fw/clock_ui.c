@@ -285,9 +285,10 @@ static void face_month_calendar(void) {
 }
 
 static void face_event_countdown(void) {
-    char tbuf[48];
+    char tbuf[48], vbuf[16];
     fb_clear(WHITE);
-    sprintf(tbuf, "%02d/%02d %02d:%02d", g_date + 1, g_month + 1, g_hour, g_minute);
+    fmt_volt(vbuf);
+    sprintf(tbuf, "%02d:%02d · %s", g_hour, g_minute, vbuf);
     draw_header("ĐẾM NGƯỢC SỰ KIỆN", tbuf, RED);
 
     draw_round_rect(6, 27, UI_W - 7, 74, BLACK);
@@ -356,7 +357,7 @@ static void face_tearoff_card(void) {
 }
 
 static void face_world_clock(void) {
-    char tbuf[48];
+    char tbuf[48], vbuf[16];
     fb_clear(WHITE);
     draw_header("GIỜ THẾ GIỚI", wday_vn[g_wday], RED);
 
@@ -378,14 +379,16 @@ static void face_world_clock(void) {
     draw_center(152, 136, 68, g_tz2_label[0] ? g_tz2_label : "TOKYO", RED);
 
     draw_hline(97, 8, UI_W - 9, BLACK);
-    sprintf(tbuf, "%02d/%02d/%04d · %d°C", g_date + 1, g_month + 1, g_year, g_temperature);
+    fmt_volt(vbuf);
+    sprintf(tbuf, "%02d/%02d/%04d · %d°C · %s", g_date + 1, g_month + 1, g_year, g_temperature, vbuf);
     draw_center(0, UI_W, 104, tbuf, BLACK);
 }
 
 static void face_pomodoro(void) {
-    char tbuf[48];
+    char tbuf[48], vbuf[16];
     fb_clear(WHITE);
-    sprintf(tbuf, "%02d:%02d", g_hour, g_minute);
+    fmt_volt(vbuf);
+    sprintf(tbuf, "%02d:%02d · %s", g_hour, g_minute, vbuf);
     draw_header("POMODORO", tbuf, RED);
 
     select_font(1);
@@ -405,9 +408,10 @@ static void face_pomodoro(void) {
 }
 
 static void face_quote_card(void) {
-    char tbuf[32];
+    char tbuf[32], vbuf[16];
     fb_clear(WHITE);
-    sprintf(tbuf, "%02d:%02d · %02d/%02d", g_hour, g_minute, g_date + 1, g_month + 1);
+    fmt_volt(vbuf);
+    sprintf(tbuf, "%02d:%02d · %s", g_hour, g_minute, vbuf);
     draw_header("GHI CHÚ / TRÍCH DẪN", tbuf, RED);
     draw_round_rect(6, 27, UI_W - 7, UI_H - 6, BLACK);
     select_font(0);
