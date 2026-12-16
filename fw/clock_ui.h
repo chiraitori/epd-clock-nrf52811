@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define FACE_COUNT     15
-#define EPD_FW_VERSION 0xA50F0015U
+#define EPD_FW_VERSION 0xA50F0016U
 
 extern uint16_t g_year;
 extern uint8_t  g_month, g_date, g_wday;
@@ -18,6 +18,7 @@ extern int8_t   g_temperature;
 extern uint16_t g_batt_mv;
 extern uint8_t  g_batt_pct;
 extern uint8_t  g_ble_connected;
+extern uint8_t  g_has_custom_img;
 extern char     g_dev_name[24];
 
 extern char     g_ev_text[48];

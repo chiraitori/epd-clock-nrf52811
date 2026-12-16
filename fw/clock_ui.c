@@ -15,6 +15,7 @@ int8_t   g_temperature = 30;
 uint16_t g_batt_mv = 3000;
 uint8_t  g_batt_pct = 100;
 uint8_t  g_ble_connected = 0;
+uint8_t  g_has_custom_img = 0;
 char     g_dev_name[24] = "DLG-CLOCK-0000";
 
 char     g_ev_text[48] = "";
@@ -83,6 +84,7 @@ void clock_reset_state(void) {
     g_ev_text[0] = 0; g_ev_day = 0;
     g_note_text[0] = 0;
     g_timer_total = 0; g_timer_rem = 0; g_timer_state = 0;
+    g_has_custom_img = 0;
     g_tz2_offset_min = 120;
     strcpy(g_tz2_label, "TOKYO");
 }
@@ -230,22 +232,35 @@ static void face_big_clock(int style) {
 
     select_font(1);
     fmt_clock_str(tbuf);
-    draw_center(0, UI_W, 33, tbuf, BLACK);
+    draw_center(0, UI_W, 28, tbuf, BLACK);
     if (!g_h24_format) {
+        draw_round_box(UI_W - 34, 46, UI_W - 8, 63, RED);
         select_font(0);
-        draw_text(UI_W - 26, 64, (g_hour >= 12) ? "CH" : "SA", RED);
+        draw_center(UI_W - 34, 26, 47, (g_hour >= 12) ? "CH" : "SA", WHITE);
     }
 
-    draw_hline(101, 6, UI_W - 7, BLACK);
-    draw_round_box(6, 105, 29, 121, RED);
+    draw_hline(88, 6, UI_W - 7, BLACK);
+    draw_round_box(6, 95, 31, 114, RED);
     select_font(0);
-    draw_text(9, 106, "ÂM", WHITE);
+    draw_center(6, 25, 97, "ÂM", WHITE);
     sprintf(tbuf, "%d/%d · %s %s · %d°C",
             g_ldate + 1, (g_lmonth & 0x7F) + 1,
             can_str[(g_lyear + 6) % 10], chi_str[(g_lyear + 8) % 12],
             g_temperature);
-    draw_text(34, 106, tbuf, BLACK);
-    draw_bt_icon(UI_W - 18, 106, BLACK);
+    draw_text(37, 97, tbuf, BLACK);
+    draw_bt_icon(UI_W - 18, 97, BLACK);
+}
+
+static void face_picture_empty(void) {
+    char tbuf[32];
+    fb_clear(WHITE);
+    sprintf(tbuf, "%02d:%02d", g_hour, g_minute);
+    draw_header("ẢNH TÙY CHỈNH", tbuf, RED);
+    draw_round_rect(8, 28, UI_W - 9, UI_H - 8, BLACK);
+    select_font(0);
+    draw_center(8, UI_W - 16, 46, "Chưa có ảnh nào được nạp", RED);
+    draw_center(8, UI_W - 16, 68, "Mở tab Ảnh trên app EPD Clock M3", BLACK);
+    draw_center(8, UI_W - 16, 88, "để gửi ảnh 296×128 (Đen / Trắng / Đỏ)", BLACK);
 }
 
 static void face_month_calendar(void) {
@@ -485,14 +500,14 @@ static void face_minimal(void) {
     fb_clear(WHITE);
     select_font(1);
     fmt_clock_str(tbuf);
-    draw_center(0, UI_W, 20, tbuf, BLACK);
-    draw_hline(80, 40, UI_W - 41, RED);
+    draw_center(0, UI_W, 26, tbuf, BLACK);
+    draw_hline(86, 32, UI_W - 33, RED);
     select_font(0);
     fmt_volt(vbuf);
     sprintf(tbuf, "%s · %02d/%02d/%04d · Âm %d/%d · %s",
             wday_vn[g_wday], g_date + 1, g_month + 1, g_year,
             g_ldate + 1, (g_lmonth & 0x7F) + 1, vbuf);
-    draw_center(0, UI_W, 92, tbuf, BLACK);
+    draw_center(0, UI_W, 96, tbuf, BLACK);
 }
 
 static void face_horse(void) {
@@ -613,7 +628,9 @@ void clock_render_and_refresh(int fast) {
     switch (g_clock_face) {
     case 0:  face_big_clock(0); break;
     case 1:  face_month_calendar(); break;
-    case 2:  /* image plane already loaded in fb_bw / fb_rr */ break;
+    case 2:
+        if (!g_has_custom_img) face_picture_empty();
+        break;
     case 3:  face_event_countdown(); break;
     case 4:  face_tearoff_card(); break;
     case 5:  face_minimal(); break;

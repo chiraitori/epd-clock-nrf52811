@@ -83,6 +83,7 @@ CFLAGS = [
     "-DCONFIG_GPIO_AS_PINRESET", "-DFLOAT_ABI_SOFT",
     "-DNRF52811_XXAA", "-DNRF_SD_BLE_API_VERSION=7",
     "-DS112", "-DSOFTDEVICE_PRESENT",
+    "-D__STACK_SIZE=2048", "-D__HEAP_SIZE=0",
 ] + [f"-I{d}" for d in INCS]
 
 def compile_one(src):

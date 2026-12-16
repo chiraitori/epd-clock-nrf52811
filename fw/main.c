@@ -29,6 +29,7 @@
 
 NRF_BLE_GATT_DEF(m_gatt);
 APP_TIMER_DEF(m_sec_timer);
+APP_TIMER_DEF(m_led_timer);
 
 static uint16_t m_conn_handle = BLE_CONN_HANDLE_INVALID;
 static uint8_t  m_adv_handle = BLE_GAP_ADV_SET_HANDLE_NOT_SET;
@@ -111,6 +112,79 @@ static void led_pulse(uint8_t pin, uint32_t ms) {
     NRF_P0->OUTCLR = (1 << pin);
     for (volatile uint32_t i = 0; i < ms * 6000; i++) __asm volatile("nop");
     NRF_P0->OUTSET = (1 << pin);
+}
+
+#define LED_ALL_MASK ((1U << PIN_LED_R) | (1U << PIN_LED_G) | (1U << PIN_LED_B))
+static uint8_t  g_led_mask = 0;
+static uint8_t  g_led_mode = 0; /* 0=off, 1=solid, 2=blink, 3=police, 4=SOS */
+static uint8_t  g_led_on_t = 3;
+static uint8_t  g_led_off_t = 3;
+static uint16_t g_led_rem_t = 0;
+static uint16_t g_led_phase = 0;
+
+static void led_set_rgb(uint8_t mask) {
+    NRF_P0->OUTSET = LED_ALL_MASK;
+    uint32_t clr = 0;
+    if (mask & 1) clr |= (1U << PIN_LED_R);
+    if (mask & 2) clr |= (1U << PIN_LED_G);
+    if (mask & 4) clr |= (1U << PIN_LED_B);
+    if (clr) NRF_P0->OUTCLR = clr;
+}
+
+static void led_timer_handler(void *p_ctx) {
+    (void)p_ctx;
+    if (g_led_mode == 0) {
+        led_set_rgb(0);
+        app_timer_stop(m_led_timer);
+        return;
+    }
+    if (g_led_rem_t > 0) {
+        g_led_rem_t--;
+        if (g_led_rem_t == 0) {
+            g_led_mode = 0;
+            led_set_rgb(0);
+            app_timer_stop(m_led_timer);
+            return;
+        }
+    }
+    if (g_led_mode == 1) {
+        led_set_rgb(g_led_mask);
+    } else if (g_led_mode == 2) {
+        uint16_t period = (uint16_t)g_led_on_t + (uint16_t)g_led_off_t;
+        if (period == 0) period = 1;
+        uint16_t pos = g_led_phase % period;
+        led_set_rgb((pos < g_led_on_t) ? g_led_mask : 0);
+        g_led_phase++;
+    } else if (g_led_mode == 3) {
+        uint16_t half = g_led_on_t ? g_led_on_t : 2;
+        uint16_t step = (g_led_phase / half) & 1;
+        led_set_rgb(step ? 4 : 1);
+        g_led_phase++;
+    } else if (g_led_mode == 4) {
+        static const uint8_t sos_pat[22] = {
+            1,0,1,0,1,0, 1,1,1,0,1,1,1,0,1,1,1,0, 1,0,1,0
+        };
+        uint16_t idx = (g_led_phase / 2) % 26;
+        led_set_rgb((idx < 22 && sos_pat[idx]) ? g_led_mask : 0);
+        g_led_phase++;
+    }
+}
+
+static void led_apply_cmd(uint8_t mask, uint8_t mode, uint8_t on_t, uint8_t off_t, uint8_t sec) {
+    app_timer_stop(m_led_timer);
+    if (mode == 0 || (mask == 0 && mode != 3)) {
+        g_led_mode = 0;
+        led_set_rgb(0);
+        return;
+    }
+    g_led_mask = mask & 7;
+    g_led_mode = mode;
+    g_led_on_t = on_t ? on_t : 1;
+    g_led_off_t = off_t;
+    g_led_rem_t = (sec > 0) ? (uint16_t)sec * 10U : 0;
+    g_led_phase = 0;
+    led_timer_handler(NULL);
+    app_timer_start(m_led_timer, APP_TIMER_TICKS(100), NULL);
 }
 
 static void sensors_update(void) {
@@ -313,6 +387,7 @@ static void handle_ble_cmd(const uint8_t *v, uint16_t len) {
         for (int i = 0; i < FB_BYTES; i++) {
             fb_bw[i] |= fb_rr[i];
         }
+        g_has_custom_img = 1;
         g_clock_face = 2;
         g_refresh_fast = 0;
         g_need_refresh = 1;
@@ -374,6 +449,8 @@ static void handle_ble_cmd(const uint8_t *v, uint16_t len) {
             }
         } else if (v[0] == 0xA4 && ota_total_bytes > 64) {
             g_ota_commit = 1;
+        } else if (v[0] == 0xA8 && len >= 6) {
+            led_apply_cmd(v[1], v[2], v[3], v[4], v[5]);
         }
         break;
     }
@@ -525,6 +602,7 @@ int main(void) {
     ble_init();
 
     APP_ERROR_CHECK(app_timer_create(&m_sec_timer, APP_TIMER_MODE_REPEATED, sec_timer_handler));
+    APP_ERROR_CHECK(app_timer_create(&m_led_timer, APP_TIMER_MODE_REPEATED, led_timer_handler));
     APP_ERROR_CHECK(app_timer_start(m_sec_timer, APP_TIMER_TICKS(1000), NULL));
 
     sensors_update();
