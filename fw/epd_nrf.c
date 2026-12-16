@@ -103,7 +103,8 @@ void epd_refresh_bwr(void) {
 
     epd_cmd(0x01); epd_data(0x27); epd_data(0x01); epd_data(0x00);
     epd_cmd(0x11); epd_data(0x03);
-    epd_cmd(0x44); epd_data(0x00); epd_data(0x0F);
+    // 8px X-offset (0x01..0x10 = 128px) aligns visible glass on SoluM EL029H2WRL
+    epd_cmd(0x44); epd_data(0x01); epd_data(0x10);
     epd_cmd(0x45); epd_data(0x00); epd_data(0x00); epd_data(0x27); epd_data(0x01);
     epd_cmd(0x3C); epd_data(0x05);
     epd_cmd(0x18); epd_data(0x80);
@@ -116,12 +117,12 @@ void epd_refresh_bwr(void) {
     epd_cmd(0x04); epd_data(0x41); epd_data(0xAC); epd_data(0x32);
     epd_cmd(0x2C); epd_data(0x38);
 
-    epd_cmd(0x4E); epd_data(0x00);
+    epd_cmd(0x4E); epd_data(0x01);
     epd_cmd(0x4F); epd_data(0x00); epd_data(0x00);
     epd_cmd(0x24);
     for (int i = 0; i < FB_BYTES; i++) epd_data(fb_bw[i]);
 
-    epd_cmd(0x4E); epd_data(0x00);
+    epd_cmd(0x4E); epd_data(0x01);
     epd_cmd(0x4F); epd_data(0x00); epd_data(0x00);
     epd_cmd(0x26);
     for (int i = 0; i < FB_BYTES; i++) epd_data(fb_rr[i]);
@@ -169,7 +170,7 @@ void epd_refresh_fast(void) {
     epd_cmd(0x7E); epd_data(0x3B);
     epd_cmd(0x01); epd_data(0x27); epd_data(0x01); epd_data(0x00);
     epd_cmd(0x11); epd_data(0x03);
-    epd_cmd(0x44); epd_data(0x00); epd_data(0x0F);
+    epd_cmd(0x44); epd_data(0x01); epd_data(0x10);
     epd_cmd(0x45); epd_data(0x00); epd_data(0x00); epd_data(0x27); epd_data(0x01);
     epd_cmd(0x3C); epd_data(0x80);
 
@@ -181,12 +182,12 @@ void epd_refresh_fast(void) {
     epd_cmd(0x3A); epd_data(lut_fast_100[105]);
     epd_cmd(0x3B); epd_data(lut_fast_100[106]);
 
-    epd_cmd(0x4E); epd_data(0x00);
+    epd_cmd(0x4E); epd_data(0x01);
     epd_cmd(0x4F); epd_data(0x00); epd_data(0x00);
     epd_cmd(0x24);
     for (int i = 0; i < FB_BYTES; i++) epd_data(fb_bw[i]);
 
-    epd_cmd(0x4E); epd_data(0x00);
+    epd_cmd(0x4E); epd_data(0x01);
     epd_cmd(0x4F); epd_data(0x00); epd_data(0x00);
     epd_cmd(0x26);
     for (int i = 0; i < FB_BYTES; i++) epd_data(fb_rr[i]);
