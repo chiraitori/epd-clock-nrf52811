@@ -24,8 +24,8 @@ static uint8_t epd_first_clear = 1;
 
 #define PARTIAL_XB0   3    /* y = 24..79 (7 bytes = 56px vertical) */
 #define PARTIAL_XB_N  7
-#define PARTIAL_NY0   58   /* x = 58..237 (180px horizontal) */
-#define PARTIAL_NY_N  180
+#define PARTIAL_NY0   16   /* x = 16..279 (264px horizontal) */
+#define PARTIAL_NY_N  264
 
 static uint8_t prev_bw_win[PARTIAL_NY_N * PARTIAL_XB_N];
 static uint8_t prev_bw_valid = 0;

@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define FACE_COUNT     15
-#define EPD_FW_VERSION 0xA50F0016U
+#define EPD_FW_VERSION 0xA50F0017U
 
 extern uint16_t g_year;
 extern uint8_t  g_month, g_date, g_wday;

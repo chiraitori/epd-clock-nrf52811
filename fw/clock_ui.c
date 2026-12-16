@@ -362,23 +362,24 @@ static void face_world_clock(void) {
 
     select_font(4);
     fmt_clock_str(tbuf);
-    draw_center(8, 136, 36, tbuf, BLACK);
+    draw_center(8, 136, 32, tbuf, BLACK);
     select_font(0);
     draw_center(8, 136, 68, "VIỆT NAM (UTC+7)", BLACK);
 
-    draw_vline(148, 28, 120, RED);
+    draw_vline(148, 28, 92, RED);
 
     int total_min = g_hour * 60 + g_minute + g_tz2_offset_min;
     while (total_min < 0) total_min += 1440;
     total_min %= 1440;
     select_font(4);
     sprintf(tbuf, "%02d:%02d", total_min / 60, total_min % 60);
-    draw_center(152, 136, 36, tbuf, RED);
+    draw_center(152, 136, 32, tbuf, BLACK);
     select_font(0);
-    draw_center(152, 136, 68, g_tz2_label[0] ? g_tz2_label : "TOKYO", BLACK);
+    draw_center(152, 136, 68, g_tz2_label[0] ? g_tz2_label : "TOKYO", RED);
 
+    draw_hline(97, 8, UI_W - 9, BLACK);
     sprintf(tbuf, "%02d/%02d/%04d · %d°C", g_date + 1, g_month + 1, g_year, g_temperature);
-    draw_center(0, UI_W, 103, tbuf, BLACK);
+    draw_center(0, UI_W, 104, tbuf, BLACK);
 }
 
 static void face_pomodoro(void) {
