@@ -161,16 +161,17 @@ void epd_refresh_bwr(void) {
 
 /*
  * 159-byte SSD1680-family differential partial LUT (WF_PARTIAL_2IN9).
- * LUT0 (B->B) and LUT3 (W->W) are all 0x00 (0V hold) so unchanged pixels and
- * masked red pixels stay completely untouched with zero full-screen flash.
+ * Group0 drives changed pixels (B<->W); Group1 applies a gentle 2-frame
+ * contrast touch-up (LUT0 +VSH, LUT3 -VSL) across the full frame so static
+ * black text and white background stay crisp instead of drifting gray.
  */
 static const uint8_t wf_partial_159[159] = {
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* LUT0: B->B 0V */
-    0x80, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* LUT1: B->W -VSL */
-    0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* LUT2: W->B +VSH */
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* LUT3: W->W 0V */
+    0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* LUT0: B->B (+VSH 2f) */
+    0x80, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* LUT1: B->W (-VSL) */
+    0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* LUT2: W->B (+VSH) */
+    0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* LUT3: W->W (-VSL 2f) */
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* LUT4: VCOM DC */
-    0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02,                               /* Group0: 20 frames */
+    0x0E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02,                               /* Group0: 28 frames */
     0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               /* Group1: 2 frames */
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               /* Group2 */
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,                               /* Group3 */
@@ -210,6 +211,8 @@ void epd_refresh_fast(void) {
 
     epd_cmd(0x01); epd_data(0x27); epd_data(0x01); epd_data(0x00);
     epd_cmd(0x11); epd_data(0x03);
+    epd_cmd(0x44); epd_data(0x01); epd_data(0x10);
+    epd_cmd(0x45); epd_data(0x00); epd_data(0x00); epd_data(0x27); epd_data(0x01);
     epd_cmd(0x3C); epd_data(0x80);
 
     epd_cmd(0x32);
@@ -224,31 +227,36 @@ void epd_refresh_fast(void) {
     epd_data(0x00); epd_data(0x00); epd_data(0x00); epd_data(0x00); epd_data(0x00);
     epd_data(0x40); epd_data(0x00); epd_data(0x00); epd_data(0x00); epd_data(0x00);
 
-    uint8_t x0 = 1 + PARTIAL_XB0;
-    uint8_t x1 = 1 + PARTIAL_XB0 + PARTIAL_XB_N - 1;
-    uint16_t y0 = PARTIAL_NY0;
-    uint16_t y1 = PARTIAL_NY0 + PARTIAL_NY_N - 1;
-    epd_cmd(0x44); epd_data(x0); epd_data(x1);
-    epd_cmd(0x45); epd_data(y0 & 0xFF); epd_data(y0 >> 8); epd_data(y1 & 0xFF); epd_data(y1 >> 8);
-
-    epd_cmd(0x4E); epd_data(x0);
-    epd_cmd(0x4F); epd_data(y0 & 0xFF); epd_data(y0 >> 8);
+    epd_cmd(0x4E); epd_data(0x01);
+    epd_cmd(0x4F); epd_data(0x00); epd_data(0x00);
     epd_cmd(0x24);
-    for (int ny = 0; ny < PARTIAL_NY_N; ny++) {
-        int pos = (PARTIAL_NY0 + ny) * 16 + PARTIAL_XB0;
-        for (int xb = 0; xb < PARTIAL_XB_N; xb++) {
-            uint8_t red_m = fb_rr[pos + xb];
-            uint8_t old_b = prev_bw_win[ny * PARTIAL_XB_N + xb];
-            uint8_t new_b = (fb_bw[pos + xb] & (uint8_t)~red_m) | (old_b & red_m);
-            epd_data(new_b);
+    for (int ny = 0; ny < SCR_H; ny++) {
+        for (int xb = 0; xb < 16; xb++) {
+            int pos = ny * 16 + xb;
+            if (ny >= PARTIAL_NY0 && ny < PARTIAL_NY0 + PARTIAL_NY_N &&
+                xb >= PARTIAL_XB0 && xb < PARTIAL_XB0 + PARTIAL_XB_N) {
+                uint8_t red_m = fb_rr[pos];
+                uint8_t old_b = prev_bw_win[(ny - PARTIAL_NY0) * PARTIAL_XB_N + (xb - PARTIAL_XB0)];
+                epd_data((fb_bw[pos] & (uint8_t)~red_m) | (old_b & red_m));
+            } else {
+                epd_data(fb_bw[pos]);
+            }
         }
     }
 
-    epd_cmd(0x4E); epd_data(x0);
-    epd_cmd(0x4F); epd_data(y0 & 0xFF); epd_data(y0 >> 8);
+    epd_cmd(0x4E); epd_data(0x01);
+    epd_cmd(0x4F); epd_data(0x00); epd_data(0x00);
     epd_cmd(0x26);
-    for (int i = 0; i < PARTIAL_NY_N * PARTIAL_XB_N; i++) {
-        epd_data(prev_bw_win[i]);
+    for (int ny = 0; ny < SCR_H; ny++) {
+        for (int xb = 0; xb < 16; xb++) {
+            int pos = ny * 16 + xb;
+            if (ny >= PARTIAL_NY0 && ny < PARTIAL_NY0 + PARTIAL_NY_N &&
+                xb >= PARTIAL_XB0 && xb < PARTIAL_XB0 + PARTIAL_XB_N) {
+                epd_data(prev_bw_win[(ny - PARTIAL_NY0) * PARTIAL_XB_N + (xb - PARTIAL_XB0)]);
+            } else {
+                epd_data(fb_bw[pos]);
+            }
+        }
     }
 
     epd_cmd(0x22); epd_data(0xC7);
