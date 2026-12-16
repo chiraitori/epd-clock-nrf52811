@@ -18,6 +18,7 @@ extern uint8_t fb_bw[FB_BYTES];
 extern uint8_t fb_rr[FB_BYTES];
 
 void epd_hw_init(void);
+void epd_idle_hook(void);
 void epd_refresh_bwr(void);
 void epd_refresh_fast(void);
 

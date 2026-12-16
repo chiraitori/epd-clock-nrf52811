@@ -43,6 +43,7 @@ static volatile uint8_t g_need_refresh = 1;
 static volatile uint8_t g_refresh_fast = 0;
 static volatile uint8_t g_need_push = 0;
 static volatile uint8_t g_tick_1s_flag = 0;
+static volatile uint8_t g_img_rx_active = 0;
 static uint8_t g_btn1_prev = 1, g_btn2_prev = 1;
 
 // BLE OTA (0xA0..0xA4) staging at 0x24000..0x2FFFF (48 KB)
@@ -50,9 +51,13 @@ static uint8_t g_btn1_prev = 1, g_btn2_prev = 1;
 #define OTA_APP_ADDR   0x00019000UL
 #define OTA_MAX_SIZE   0x0000B000UL
 __attribute__((aligned(4))) static uint8_t ota_buf[256];
+__attribute__((aligned(4))) static uint8_t ota_wr_buf[256];
 static uint32_t ota_total_bytes = 0;
 static uint32_t ota_page_idx = 0;
 static uint32_t ota_erased_end = 0;
+static volatile uint32_t g_ota_write_dst = 0;
+static volatile uint8_t g_ota_erase_first = 0;
+static volatile uint8_t g_ota_page_pending = 0;
 static volatile uint8_t g_flash_busy = 0;
 static volatile uint8_t g_ota_commit = 0;
 
@@ -188,24 +193,35 @@ static void clock_push_ble(void) {
     }
 }
 
+void epd_idle_hook(void) {
+    if (g_need_push) {
+        g_need_push = 0;
+        clock_push_ble();
+    }
+}
+
 static void handle_ble_cmd(const uint8_t *v, uint16_t len) {
     if (len < 1) return;
     switch (v[0]) {
     case 0x8F:
         if (len >= 3 && v[1] == 0x52 && v[2] == 0x54) {
+            g_img_rx_active = 0;
             clock_reset_state();
+            g_refresh_fast = 0;
             g_need_refresh = 1;
             g_need_push = 1;
         }
         break;
     case 0x90:
         g_h24_format = !g_h24_format;
+        g_refresh_fast = 0;
         g_need_refresh = 1;
         g_need_push = 1;
         break;
     case 0x91:
         if (len >= 12) {
             clock_set_from_pkt(v);
+            g_refresh_fast = 0;
             g_need_refresh = 1;
             g_need_push = 1;
         }
@@ -216,17 +232,22 @@ static void handle_ble_cmd(const uint8_t *v, uint16_t len) {
         break;
     case 0x93:
         if (len >= 2) {
+            g_img_rx_active = 0;
             g_clock_face = (v[1] < FACE_COUNT) ? v[1] : (v[1] % FACE_COUNT);
+            g_refresh_fast = 0;
             g_need_refresh = 1;
             g_need_push = 1;
         }
         break;
     case 0x94:
+        g_img_rx_active = 0;
         g_clock_face = (g_clock_face + 1) % FACE_COUNT;
+        g_refresh_fast = 0;
         g_need_refresh = 1;
         g_need_push = 1;
         break;
     case 0x95:
+        g_refresh_fast = 0;
         g_need_refresh = 1;
         break;
     case 0x96:
@@ -236,6 +257,7 @@ static void handle_ble_cmd(const uint8_t *v, uint16_t len) {
             } else {
                 g_sleep_begin = (int8_t)v[1]; g_sleep_end = (int8_t)v[2];
             }
+            g_refresh_fast = 0;
             g_need_refresh = 1;
         }
         break;
@@ -248,7 +270,9 @@ static void handle_ble_cmd(const uint8_t *v, uint16_t len) {
             if (n > (int)sizeof(g_ev_text) - 1) n = sizeof(g_ev_text) - 1;
             if (n > 0) memcpy(g_ev_text, v + 5, n);
             g_ev_text[n] = 0;
+            g_img_rx_active = 0;
             g_clock_face = 3;
+            g_refresh_fast = 0;
             g_need_refresh = 1;
             g_need_push = 1;
         }
@@ -259,24 +283,38 @@ static void handle_ble_cmd(const uint8_t *v, uint16_t len) {
         int n = len - 1;
         if (n > (int)sizeof(g_note_text) - 1 - cur) n = (int)sizeof(g_note_text) - 1 - cur;
         if (n > 0) { memcpy(g_note_text + cur, v + 1, n); g_note_text[cur + n] = 0; }
-        if (g_clock_face == 6 || g_clock_face == 11) g_need_refresh = 1;
+        if (g_clock_face == 3 || g_clock_face == 6 || g_clock_face == 11) {
+            g_refresh_fast = 0;
+            g_need_refresh = 1;
+        }
     } break;
     case 0x99:
         g_note_text[0] = 0;
-        if (g_clock_face == 6 || g_clock_face == 11) g_need_refresh = 1;
+        if (g_clock_face == 3 || g_clock_face == 6 || g_clock_face == 11) {
+            g_refresh_fast = 0;
+            g_need_refresh = 1;
+        }
         break;
     case 0x9A:
         if (len >= 4) {
             int plane = v[1];
             int off = v[2] | (v[3] << 8);
             int n = len - 4;
+            g_img_rx_active = 1;
+            g_clock_face = 2;
+            g_need_refresh = 0;
             if (plane < 2 && n > 0 && off + n <= FB_BYTES) {
                 memcpy((plane ? fb_rr : fb_bw) + off, v + 4, n);
             }
         }
         break;
     case 0x9B:
+        g_img_rx_active = 0;
+        for (int i = 0; i < FB_BYTES; i++) {
+            fb_bw[i] |= fb_rr[i];
+        }
         g_clock_face = 2;
+        g_refresh_fast = 0;
         g_need_refresh = 1;
         g_need_push = 1;
         break;
@@ -289,6 +327,7 @@ static void handle_ble_cmd(const uint8_t *v, uint16_t len) {
             g_timer_total = (uint16_t)mins;
             g_timer_rem = (uint16_t)mins;
             g_timer_state = 1;
+            g_img_rx_active = 0;
             g_clock_face = 7;
         } else if (sub == 2) {
             if (g_timer_state == 1) g_timer_state = 2;
@@ -296,6 +335,7 @@ static void handle_ble_cmd(const uint8_t *v, uint16_t len) {
         } else {
             g_timer_total = 0; g_timer_rem = 0; g_timer_state = 0;
         }
+        g_refresh_fast = 0;
         g_need_refresh = 1;
         g_need_push = 1;
     } break;
@@ -306,7 +346,9 @@ static void handle_ble_cmd(const uint8_t *v, uint16_t len) {
             if (n > (int)sizeof(g_tz2_label) - 1) n = sizeof(g_tz2_label) - 1;
             if (n > 0) memcpy(g_tz2_label, v + 3, n);
             g_tz2_label[n] = 0;
+            g_img_rx_active = 0;
             g_clock_face = 9;
+            g_refresh_fast = 0;
             g_need_refresh = 1;
             g_need_push = 1;
         }
@@ -316,31 +358,18 @@ static void handle_ble_cmd(const uint8_t *v, uint16_t len) {
             ota_total_bytes = (uint32_t)(v[2] | (v[3] << 8));
             ota_page_idx = 0;
             ota_erased_end = OTA_STAGE_ADDR;
+            g_ota_page_pending = 0;
             if (ota_total_bytes > OTA_MAX_SIZE) ota_total_bytes = 0;
+            else if (ota_total_bytes > 0) g_ota_erase_first = 1;
         } else if (v[0] == 0xA2 && len >= 136 && ota_total_bytes > 0) {
             memcpy(ota_buf, v + 8, 128);
         } else if (v[0] == 0xA3 && len >= 136 && ota_total_bytes > 0) {
             memcpy(ota_buf + 128, v + 8, 128);
             uint32_t dst = OTA_STAGE_ADDR + ota_page_idx * 256U;
             if (dst + 256U <= OTA_STAGE_ADDR + OTA_MAX_SIZE) {
-                while (dst + 256U > ota_erased_end) {
-                    wait_flash_idle();
-                    g_flash_busy = 1;
-                    if (sd_flash_page_erase(ota_erased_end >> 12) == NRF_SUCCESS) {
-                        wait_flash_idle();
-                    } else {
-                        g_flash_busy = 0;
-                        break;
-                    }
-                    ota_erased_end += 0x1000;
-                }
-                wait_flash_idle();
-                g_flash_busy = 1;
-                if (sd_flash_write((uint32_t *)dst, (const uint32_t *)ota_buf, 64) == NRF_SUCCESS) {
-                    wait_flash_idle();
-                } else {
-                    g_flash_busy = 0;
-                }
+                memcpy(ota_wr_buf, ota_buf, 256);
+                g_ota_write_dst = dst;
+                g_ota_page_pending = 1;
                 ota_page_idx++;
             }
         } else if (v[0] == 0xA4 && ota_total_bytes > 64) {
@@ -367,6 +396,7 @@ static void ble_evt_handler(ble_evt_t const *p_ble_evt, void *p_ctx) {
     case BLE_GAP_EVT_DISCONNECTED:
         m_conn_handle = BLE_CONN_HANDLE_INVALID;
         g_ble_connected = 0;
+        g_img_rx_active = 0;
         sd_ble_gap_adv_start(m_adv_handle, APP_BLE_CONN_CFG_TAG);
         break;
     case BLE_GATTS_EVT_WRITE:
@@ -509,7 +539,7 @@ int main(void) {
                 int sleeping = (g_sleep_begin >= 0 && g_sleep_end >= 0 && g_sleep_begin != g_sleep_end) &&
                     ((g_sleep_begin < g_sleep_end) ? (g_hour >= g_sleep_begin && g_hour < g_sleep_end)
                                                    : (g_hour >= g_sleep_begin || g_hour < g_sleep_end));
-                if (!sleeping && g_cal_minute >= 0 &&
+                if (!sleeping && g_cal_minute >= 0 && !g_img_rx_active &&
                     g_clock_face != 2 && g_clock_face != 3 && g_clock_face != 6 && g_clock_face != 14) {
                     g_refresh_fast = (g_minute != 0);
                     g_need_refresh = 1;
@@ -520,19 +550,55 @@ int main(void) {
             uint8_t b2 = (NRF_P0->IN >> PIN_BTN2) & 1;
             if (g_btn1_prev && !b1) {
                 led_pulse(PIN_LED_G, 30);
+                g_img_rx_active = 0;
                 g_clock_face = (g_clock_face + 1) % FACE_COUNT;
+                g_refresh_fast = 0;
                 g_need_refresh = 1;
                 g_need_push = 1;
             }
             if (g_btn2_prev && !b2) {
                 led_pulse(PIN_LED_B, 30);
+                g_refresh_fast = 0;
                 g_need_refresh = 1;
             }
             g_btn1_prev = b1;
             g_btn2_prev = b2;
         }
 
-        if (g_ota_commit) {
+        if (g_ota_erase_first) {
+            g_ota_erase_first = 0;
+            wait_flash_idle();
+            g_flash_busy = 1;
+            if (sd_flash_page_erase(ota_erased_end >> 12) == NRF_SUCCESS) {
+                wait_flash_idle();
+                ota_erased_end += 0x1000;
+            } else {
+                g_flash_busy = 0;
+            }
+        }
+        if (g_ota_page_pending) {
+            uint32_t dst = g_ota_write_dst;
+            g_ota_page_pending = 0;
+            while (dst + 256U > ota_erased_end) {
+                wait_flash_idle();
+                g_flash_busy = 1;
+                if (sd_flash_page_erase(ota_erased_end >> 12) == NRF_SUCCESS) {
+                    wait_flash_idle();
+                } else {
+                    g_flash_busy = 0;
+                    break;
+                }
+                ota_erased_end += 0x1000;
+            }
+            wait_flash_idle();
+            g_flash_busy = 1;
+            if (sd_flash_write((uint32_t *)dst, (const uint32_t *)ota_wr_buf, 64) == NRF_SUCCESS) {
+                wait_flash_idle();
+            } else {
+                g_flash_busy = 0;
+            }
+        }
+        if (g_ota_commit && !g_ota_page_pending) {
             g_ota_commit = 0;
             wait_flash_idle();
             const uint8_t *hdr = (const uint8_t *)OTA_STAGE_ADDR;
@@ -550,7 +616,7 @@ int main(void) {
             g_need_push = 0;
             clock_push_ble();
         }
-        if (g_need_refresh) {
+        if (g_need_refresh && !g_img_rx_active) {
             uint8_t fast = g_refresh_fast;
             g_need_refresh = 0;
             g_refresh_fast = 0;

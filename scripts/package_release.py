@@ -3,7 +3,7 @@ import hashlib, json, os, shutil, struct, subprocess, sys, zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(ROOT, "fw", "build")
 DIST = os.path.join(ROOT, "dist")
-EPD_VERSION = 0xA50F0014
+EPD_VERSION = 0xA50F0015
 
 def main():
     tag = sys.argv[1] if len(sys.argv) > 1 else "v1.0.0"
@@ -31,6 +31,7 @@ def main():
         "tag": tag,
         "target": "nRF52811 (SoluM M3 2.9\" BWR)",
         "softdevice": "S112 v7.2.0",
+        "build_code": EPD_VERSION & 0xFFFF,
         "epd_version": f"0x{EPD_VERSION:08X}",
         "bin_size": len(raw),
         "img_size": len(img),

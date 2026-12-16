@@ -165,12 +165,12 @@ static void draw_center(int x0, int w, int y, const char *s, int color) {
 }
 
 static void draw_header(const char *title, const char *right_txt, int bg_color) {
-    draw_box(0, 4, UI_W - 1, 22, bg_color);
+    draw_box(0, 2, UI_W - 1, 21, bg_color);
     select_font(0);
-    draw_text(6, 5, title, WHITE);
+    draw_text(6, 4, title, WHITE);
     if (right_txt && right_txt[0]) {
         int tw = text_width(right_txt);
-        draw_text(UI_W - 6 - tw, 5, right_txt, WHITE);
+        draw_text(UI_W - 6 - tw, 4, right_txt, WHITE);
     }
 }
 
@@ -376,10 +376,10 @@ static void face_pomodoro(void) {
     sprintf(tbuf, "%02d:00", g_timer_rem);
     draw_center(0, UI_W, 29, tbuf, BLACK);
 
-    draw_rect(18, 90, UI_W - 19, 100, BLACK);
+    draw_rect(18, 90, UI_W - 19, 100, RED);
     if (g_timer_total > 0) {
         int fw = ((UI_W - 40) * (g_timer_total - g_timer_rem)) / g_timer_total;
-        if (fw > 0) draw_box(20, 92, 20 + fw, 98, RED);
+        if (fw > 0) draw_box(20, 92, 20 + fw, 98, BLACK);
     }
     select_font(0);
     const char *st = (g_timer_state == 1) ? "ĐANG CHẠY" :
