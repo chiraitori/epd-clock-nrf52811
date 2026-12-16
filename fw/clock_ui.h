@@ -32,6 +32,6 @@ void clock_reset_state(void);
 void clock_set_from_pkt(const uint8_t *buf);
 int  clock_tick_1s(void); // returns 1 if minute changed
 int32_t day_serial(int y, int m, int d);
-void clock_render_and_refresh(void);
+void clock_render_and_refresh(int fast);
 
 #endif

@@ -574,8 +574,37 @@ static void face_dashboard(void) {
                       g_note_text[0] ? g_note_text : "Chưa có ghi chú từ app", BLACK);
 }
 
-void clock_render_and_refresh(void) {
-    if (g_cal_minute < 0 && g_clock_face != 2) {
+static void face_progress(void) {
+    char tbuf[48], vbuf[16];
+    fb_clear(WHITE);
+    fmt_volt(vbuf);
+    sprintf(tbuf, "%02d:%02d · %s", g_hour, g_minute, vbuf);
+    draw_header("TIẾN ĐỘ THỜI GIAN", tbuf, RED);
+
+    int mdays = get_month_days(g_year, g_month);
+    int doy = g_date + 1;
+    for (int m = 0; m < g_month; m++) doy += get_month_days(g_year, m);
+    int ydays = get_month_days(g_year, 1) == 29 ? 366 : 365;
+
+    const char *labels[4] = { "Ngày", "Tháng", "Năm", "Tuần" };
+    int vals[4] = { g_hour * 60 + g_minute, g_date + 1, doy, (g_wday == 0 ? 7 : g_wday) };
+    int maxs[4] = { 1440, mdays, ydays, 7 };
+
+    select_font(0);
+    for (int i = 0; i < 4; i++) {
+        int y = 28 + i * 24;
+        int pct = (vals[i] * 100) / maxs[i];
+        draw_text(8, y, labels[i], BLACK);
+        sprintf(tbuf, "%d%%", pct);
+        draw_text(UI_W - 8 - text_width(tbuf), y, tbuf, RED);
+        draw_rect(64, y + 2, UI_W - 46, y + 12, BLACK);
+        int bw = ((UI_W - 114) * pct) / 100;
+        if (bw > 0) draw_box(66, y + 4, 66 + bw, y + 10, (i == 0 || i == 2) ? RED : BLACK);
+    }
+}
+
+void clock_render_and_refresh(int fast) {
+    if (g_cal_minute < 0 && g_clock_face != 2 && g_clock_face != 14) {
         face_setup();
         epd_refresh_bwr();
         return;
@@ -583,22 +612,23 @@ void clock_render_and_refresh(void) {
 
     switch (g_clock_face) {
     case 0:  face_big_clock(0); break;
-    case 1:  face_big_clock(1); break;
+    case 1:  face_month_calendar(); break;
     case 2:  /* image plane already loaded in fb_bw / fb_rr */ break;
     case 3:  face_event_countdown(); break;
-    case 4:  face_month_calendar(); break;
-    case 5:  face_tearoff_card(); break;
+    case 4:  face_tearoff_card(); break;
+    case 5:  face_minimal(); break;
     case 6:  face_quote_card(); break;
     case 7:  face_pomodoro(); break;
-    case 8:  face_world_clock(); break;
-    case 9:  face_analog_split(); break;
-    case 10: face_cal_split(); break;
-    case 11: face_minimal(); break;
-    case 12: face_week_bar(); break;
-    case 13: face_horse(); break;
-    case 14: face_info(); break;
-    default: face_dashboard(); break;
+    case 8:  face_progress(); break;
+    case 9:  face_world_clock(); break;
+    case 10: face_analog_split(); break;
+    case 11: face_horse(); break;
+    case 12: face_cal_split(); break;
+    case 13: face_info(); break;
+    case 14: face_setup(); break;
+    default: face_big_clock(0); break;
     }
 
-    epd_refresh_bwr();
+    if (fast) epd_refresh_fast();
+    else      epd_refresh_bwr();
 }

@@ -40,6 +40,7 @@ static ble_gatts_char_handles_t m_char_ff01; // Read + Notify (27B status)
 static ble_gatts_char_handles_t m_char_ff02; // Write + WriteNoRsp (cmd)
 
 static volatile uint8_t g_need_refresh = 1;
+static volatile uint8_t g_refresh_fast = 0;
 static volatile uint8_t g_need_push = 0;
 static volatile uint8_t g_tick_1s_flag = 0;
 static uint8_t g_btn1_prev = 1, g_btn2_prev = 1;
@@ -305,7 +306,7 @@ static void handle_ble_cmd(const uint8_t *v, uint16_t len) {
             if (n > (int)sizeof(g_tz2_label) - 1) n = sizeof(g_tz2_label) - 1;
             if (n > 0) memcpy(g_tz2_label, v + 3, n);
             g_tz2_label[n] = 0;
-            g_clock_face = 8;
+            g_clock_face = 9;
             g_need_refresh = 1;
             g_need_push = 1;
         }
@@ -508,7 +509,9 @@ int main(void) {
                 int sleeping = (g_sleep_begin >= 0 && g_sleep_end >= 0 && g_sleep_begin != g_sleep_end) &&
                     ((g_sleep_begin < g_sleep_end) ? (g_hour >= g_sleep_begin && g_hour < g_sleep_end)
                                                    : (g_hour >= g_sleep_begin || g_hour < g_sleep_end));
-                if (!sleeping && g_clock_face != 2 && g_cal_minute >= 0) {
+                if (!sleeping && g_cal_minute >= 0 &&
+                    g_clock_face != 2 && g_clock_face != 3 && g_clock_face != 6 && g_clock_face != 14) {
+                    g_refresh_fast = (g_minute != 0);
                     g_need_refresh = 1;
                 }
             }
@@ -548,9 +551,11 @@ int main(void) {
             clock_push_ble();
         }
         if (g_need_refresh) {
+            uint8_t fast = g_refresh_fast;
             g_need_refresh = 0;
+            g_refresh_fast = 0;
             sensors_update();
-            clock_render_and_refresh();
+            clock_render_and_refresh(fast);
             clock_push_ble();
         }
         nrf_pwr_mgmt_run();
