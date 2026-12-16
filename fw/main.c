@@ -57,7 +57,7 @@ static uint32_t ota_total_bytes = 0;
 static uint32_t ota_page_idx = 0;
 static uint32_t ota_erased_end = 0;
 static volatile uint32_t g_ota_write_dst = 0;
-static volatile uint8_t g_ota_erase_first = 0;
+static volatile uint8_t g_ota_erase_all = 0;
 static volatile uint8_t g_ota_page_pending = 0;
 static volatile uint8_t g_flash_busy = 0;
 static volatile uint8_t g_ota_commit = 0;
@@ -435,7 +435,7 @@ static void handle_ble_cmd(const uint8_t *v, uint16_t len) {
             ota_erased_end = OTA_STAGE_ADDR;
             g_ota_page_pending = 0;
             if (ota_total_bytes > OTA_MAX_SIZE) ota_total_bytes = 0;
-            else if (ota_total_bytes > 0) g_ota_erase_first = 1;
+            else if (ota_total_bytes > 0) g_ota_erase_all = 1;
         } else if (v[0] == 0xA2 && len >= 136 && ota_total_bytes > 0) {
             memcpy(ota_buf, v + 8, 128);
         } else if (v[0] == 0xA3 && len >= 136 && ota_total_bytes > 0) {
@@ -643,15 +643,20 @@ int main(void) {
             g_btn2_prev = b2;
         }
 
-        if (g_ota_erase_first) {
-            g_ota_erase_first = 0;
-            wait_flash_idle();
-            g_flash_busy = 1;
-            if (sd_flash_page_erase(ota_erased_end >> 12) == NRF_SUCCESS) {
+        if (g_ota_erase_all) {
+            g_ota_erase_all = 0;
+            uint32_t need_end = OTA_STAGE_ADDR + ota_total_bytes + 64U;
+            if (need_end > OTA_STAGE_ADDR + OTA_MAX_SIZE) need_end = OTA_STAGE_ADDR + OTA_MAX_SIZE;
+            while (ota_erased_end < need_end) {
                 wait_flash_idle();
-                ota_erased_end += 0x1000;
-            } else {
-                g_flash_busy = 0;
+                g_flash_busy = 1;
+                if (sd_flash_page_erase(ota_erased_end >> 12) == NRF_SUCCESS) {
+                    wait_flash_idle();
+                    ota_erased_end += 0x1000;
+                } else {
+                    g_flash_busy = 0;
+                    break;
+                }
             }
         }
         if (g_ota_page_pending) {
