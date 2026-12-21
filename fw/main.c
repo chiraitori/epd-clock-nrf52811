@@ -45,7 +45,9 @@ static volatile uint8_t g_refresh_fast = 0;
 static volatile uint8_t g_need_push = 0;
 static volatile uint8_t g_tick_1s_flag = 0;
 static volatile uint8_t g_img_rx_active = 0;
-static uint32_t g_rtc_last_cnt = 0;
+static volatile uint32_t g_rtc_last_cnt = 0;
+static volatile uint32_t g_sync_seq = 0;
+static volatile uint8_t  g_skip_next_sec = 0;
 static int16_t  g_fixup_val = 0;
 static int32_t  g_fixup_period_min = 0;
 static int32_t  g_fixup_rem_min = 0;
@@ -279,35 +281,48 @@ static void clock_push_ble(void) {
     clock_gatt_sync(1);
 }
 
-static void advance_rtc_ticks(uint8_t allow_refresh) {
+static void advance_rtc_ticks(uint8_t in_main_loop) {
+    uint32_t seq = g_sync_seq;
+    uint32_t base = g_rtc_last_cnt;
     uint32_t now_cnt = app_timer_cnt_get();
-    uint32_t diff = app_timer_cnt_diff_compute(now_cnt, g_rtc_last_cnt);
+    uint32_t diff = app_timer_cnt_diff_compute(now_cnt, base);
+    if (diff >= 0x00800000UL) return; /* guard against negative wrap */
     uint8_t ticked = 0;
     while (diff >= TICKS_PER_SEC) {
+        if (seq != g_sync_seq) return; /* concurrent 0x91 time sync */
         diff -= TICKS_PER_SEC;
-        g_rtc_last_cnt = (g_rtc_last_cnt + TICKS_PER_SEC) & 0x00FFFFFFUL;
+        base = (base + TICKS_PER_SEC) & 0x00FFFFFFUL;
+        g_rtc_last_cnt = base;
         ticked = 1;
+        if (g_skip_next_sec) {
+            g_skip_next_sec = 0;
+            continue;
+        }
         if (clock_tick_1s()) {
             if (g_fixup_val != 0 && g_fixup_period_min > 0 && --g_fixup_rem_min <= 0) {
                 g_fixup_rem_min = g_fixup_period_min;
                 if (g_fixup_val > 0) {
-                    /* Clock was fast: hold back 1 second */
-                    g_rtc_last_cnt = (g_rtc_last_cnt + TICKS_PER_SEC) & 0x00FFFFFFUL;
+                    /* Clock was fast: safely skip next real second without moving RTC anchor ahead */
+                    g_skip_next_sec = 1;
                 } else {
-                    /* Clock was slow: add 1 extra second */
+                    /* Clock was slow: advance 1 extra second */
                     clock_tick_1s();
                 }
             }
-            if (allow_refresh) {
+            if (in_main_loop) {
                 sensors_update();
-                int sleeping = (g_sleep_begin >= 0 && g_sleep_end >= 0 && g_sleep_begin != g_sleep_end) &&
-                    ((g_sleep_begin < g_sleep_end) ? (g_hour >= g_sleep_begin && g_hour < g_sleep_end)
-                                                   : (g_hour >= g_sleep_begin || g_hour < g_sleep_end));
-                if (!sleeping && g_cal_minute >= 0 && !g_img_rx_active &&
-                    g_clock_face != 2 && g_clock_face != 3 && g_clock_face != 6 && g_clock_face != 14) {
+            }
+            int sleeping = (g_sleep_begin >= 0 && g_sleep_end >= 0 && g_sleep_begin != g_sleep_end) &&
+                ((g_sleep_begin < g_sleep_end) ? (g_hour >= g_sleep_begin && g_hour < g_sleep_end)
+                                               : (g_hour >= g_sleep_begin || g_hour < g_sleep_end));
+            if (!sleeping && g_cal_minute >= 0 && !g_img_rx_active &&
+                g_clock_face != 2 && g_clock_face != 3 && g_clock_face != 6 && g_clock_face != 14) {
+                if (!g_need_refresh) {
                     g_refresh_fast = (g_minute != 0);
-                    g_need_refresh = 1;
+                } else if (g_minute == 0) {
+                    g_refresh_fast = 0;
                 }
+                g_need_refresh = 1;
             }
         }
     }
@@ -330,6 +345,10 @@ static void handle_ble_cmd(const uint8_t *v, uint16_t len) {
     case 0x8F:
         if (len >= 3 && v[1] == 0x52 && v[2] == 0x54) {
             g_img_rx_active = 0;
+            g_fixup_val = 0;
+            g_fixup_period_min = 0;
+            g_fixup_rem_min = 0;
+            g_skip_next_sec = 0;
             clock_reset_state();
             g_refresh_fast = 0;
             g_need_refresh = 1;
@@ -344,10 +363,13 @@ static void handle_ble_cmd(const uint8_t *v, uint16_t len) {
         break;
     case 0x91:
         if (len >= 12) {
+            g_sync_seq++;
+            g_skip_next_sec = 0;
+            g_tick_1s_flag = 0;
             app_timer_stop(m_sec_timer);
             clock_set_from_pkt(v);
-            g_rtc_last_cnt = app_timer_cnt_get();
             app_timer_start(m_sec_timer, TICKS_PER_SEC, NULL);
+            g_rtc_last_cnt = app_timer_cnt_get();
             g_refresh_fast = 0;
             g_need_refresh = 1;
             g_need_push = 1;
@@ -661,13 +683,13 @@ int main(void) {
     led_pulse(PIN_LED_G, 60);
 
     APP_ERROR_CHECK(nrf_pwr_mgmt_init());
+    ble_init(); /* Start SoftDevice S112 & 32.768 kHz LFXO before RTC1 */
     APP_ERROR_CHECK(app_timer_init());
-    ble_init();
 
     APP_ERROR_CHECK(app_timer_create(&m_sec_timer, APP_TIMER_MODE_REPEATED, sec_timer_handler));
     APP_ERROR_CHECK(app_timer_create(&m_led_timer, APP_TIMER_MODE_REPEATED, led_timer_handler));
-    g_rtc_last_cnt = app_timer_cnt_get();
     APP_ERROR_CHECK(app_timer_start(m_sec_timer, TICKS_PER_SEC, NULL));
+    g_rtc_last_cnt = app_timer_cnt_get();
 
     sensors_update();
     clock_push_ble();
