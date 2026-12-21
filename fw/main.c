@@ -45,7 +45,13 @@ static volatile uint8_t g_refresh_fast = 0;
 static volatile uint8_t g_need_push = 0;
 static volatile uint8_t g_tick_1s_flag = 0;
 static volatile uint8_t g_img_rx_active = 0;
+static uint32_t g_rtc_last_cnt = 0;
+static int16_t  g_fixup_val = 0;
+static int32_t  g_fixup_period_min = 0;
+static int32_t  g_fixup_rem_min = 0;
 static uint8_t g_btn1_prev = 1, g_btn2_prev = 1;
+
+#define TICKS_PER_SEC APP_TIMER_TICKS(1000)
 
 // BLE OTA (0xA0..0xA4) staging at 0x24000..0x2FFFF (48 KB)
 #define OTA_STAGE_ADDR 0x00024000UL
@@ -218,7 +224,7 @@ static void sensors_update(void) {
     }
 }
 
-static void clock_push_ble(void) {
+static void clock_gatt_sync(uint8_t send_notify) {
     uint8_t pkt[27];
     memset(pkt, 0, sizeof(pkt));
     pkt[0] = g_year & 0xFF;
@@ -232,6 +238,8 @@ static void clock_push_ble(void) {
     pkt[8] = (uint8_t)((g_cal_minute >> 8) & 0xFF);
     pkt[9] = (uint8_t)((g_cal_minute >> 16) & 0xFF);
     pkt[10] = (uint8_t)((g_cal_minute >> 24) & 0xFF);
+    pkt[11] = (uint8_t)(g_fixup_val & 0xFF);
+    pkt[12] = (uint8_t)((g_fixup_val >> 8) & 0xFF);
     pkt[13] = UI_W & 0xFF;
     pkt[14] = (UI_W >> 8) & 0xFF;
     pkt[15] = UI_H & 0xFF;
@@ -254,7 +262,7 @@ static void clock_push_ble(void) {
     ble_gatts_value_t v2 = { .len = 2, .offset = 0, .p_value = mv_pkt };
     sd_ble_gatts_value_set(m_conn_handle, m_char_ff02.value_handle, &v2);
 
-    if (m_conn_handle != BLE_CONN_HANDLE_INVALID) {
+    if (send_notify && m_conn_handle != BLE_CONN_HANDLE_INVALID) {
         uint16_t len = sizeof(pkt);
         ble_gatts_hvx_params_t hvx = {
             .handle = m_char_ff01.value_handle,
@@ -267,7 +275,49 @@ static void clock_push_ble(void) {
     }
 }
 
+static void clock_push_ble(void) {
+    clock_gatt_sync(1);
+}
+
+static void advance_rtc_ticks(uint8_t allow_refresh) {
+    uint32_t now_cnt = app_timer_cnt_get();
+    uint32_t diff = app_timer_cnt_diff_compute(now_cnt, g_rtc_last_cnt);
+    uint8_t ticked = 0;
+    while (diff >= TICKS_PER_SEC) {
+        diff -= TICKS_PER_SEC;
+        g_rtc_last_cnt = (g_rtc_last_cnt + TICKS_PER_SEC) & 0x00FFFFFFUL;
+        ticked = 1;
+        if (clock_tick_1s()) {
+            if (g_fixup_val != 0 && g_fixup_period_min > 0 && --g_fixup_rem_min <= 0) {
+                g_fixup_rem_min = g_fixup_period_min;
+                if (g_fixup_val > 0) {
+                    /* Clock was fast: hold back 1 second */
+                    g_rtc_last_cnt = (g_rtc_last_cnt + TICKS_PER_SEC) & 0x00FFFFFFUL;
+                } else {
+                    /* Clock was slow: add 1 extra second */
+                    clock_tick_1s();
+                }
+            }
+            if (allow_refresh) {
+                sensors_update();
+                int sleeping = (g_sleep_begin >= 0 && g_sleep_end >= 0 && g_sleep_begin != g_sleep_end) &&
+                    ((g_sleep_begin < g_sleep_end) ? (g_hour >= g_sleep_begin && g_hour < g_sleep_end)
+                                                   : (g_hour >= g_sleep_begin || g_hour < g_sleep_end));
+                if (!sleeping && g_cal_minute >= 0 && !g_img_rx_active &&
+                    g_clock_face != 2 && g_clock_face != 3 && g_clock_face != 6 && g_clock_face != 14) {
+                    g_refresh_fast = (g_minute != 0);
+                    g_need_refresh = 1;
+                }
+            }
+        }
+    }
+    if (ticked && m_conn_handle != BLE_CONN_HANDLE_INVALID) {
+        clock_gatt_sync(0);
+    }
+}
+
 void epd_idle_hook(void) {
+    advance_rtc_ticks(0);
     if (g_need_push) {
         g_need_push = 0;
         clock_push_ble();
@@ -296,13 +346,24 @@ static void handle_ble_cmd(const uint8_t *v, uint16_t len) {
         if (len >= 12) {
             app_timer_stop(m_sec_timer);
             clock_set_from_pkt(v);
-            app_timer_start(m_sec_timer, APP_TIMER_TICKS(1000), NULL);
+            g_rtc_last_cnt = app_timer_cnt_get();
+            app_timer_start(m_sec_timer, TICKS_PER_SEC, NULL);
             g_refresh_fast = 0;
             g_need_refresh = 1;
             g_need_push = 1;
         }
         break;
     case 0x92:
+        if (len >= 3 && g_cal_minute > 0) {
+            int16_t d = (int16_t)(v[1] | (v[2] << 8));
+            int32_t abs_d = (d < 0) ? -d : d;
+            if (abs_d > 0) {
+                g_fixup_val = d;
+                g_fixup_period_min = g_cal_minute / abs_d;
+                if (g_fixup_period_min < 1) g_fixup_period_min = 1;
+                g_fixup_rem_min = g_fixup_period_min;
+            }
+        }
         g_cal_minute = 0;
         g_need_push = 1;
         break;
@@ -605,7 +666,8 @@ int main(void) {
 
     APP_ERROR_CHECK(app_timer_create(&m_sec_timer, APP_TIMER_MODE_REPEATED, sec_timer_handler));
     APP_ERROR_CHECK(app_timer_create(&m_led_timer, APP_TIMER_MODE_REPEATED, led_timer_handler));
-    APP_ERROR_CHECK(app_timer_start(m_sec_timer, APP_TIMER_TICKS(1000), NULL));
+    g_rtc_last_cnt = app_timer_cnt_get();
+    APP_ERROR_CHECK(app_timer_start(m_sec_timer, TICKS_PER_SEC, NULL));
 
     sensors_update();
     clock_push_ble();
@@ -614,17 +676,7 @@ int main(void) {
     for (;;) {
         if (g_tick_1s_flag) {
             g_tick_1s_flag = 0;
-            if (clock_tick_1s()) {
-                sensors_update();
-                int sleeping = (g_sleep_begin >= 0 && g_sleep_end >= 0 && g_sleep_begin != g_sleep_end) &&
-                    ((g_sleep_begin < g_sleep_end) ? (g_hour >= g_sleep_begin && g_hour < g_sleep_end)
-                                                   : (g_hour >= g_sleep_begin || g_hour < g_sleep_end));
-                if (!sleeping && g_cal_minute >= 0 && !g_img_rx_active &&
-                    g_clock_face != 2 && g_clock_face != 3 && g_clock_face != 6 && g_clock_face != 14) {
-                    g_refresh_fast = (g_minute != 0);
-                    g_need_refresh = 1;
-                }
-            }
+            advance_rtc_ticks(1);
             // Poll buttons (active-low)
             uint8_t b1 = (NRF_P0->IN >> PIN_BTN1) & 1;
             uint8_t b2 = (NRF_P0->IN >> PIN_BTN2) & 1;
